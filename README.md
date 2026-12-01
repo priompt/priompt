@@ -313,6 +313,27 @@ sequenceDiagram
 Each prompt address maps to a NATS subject: `priompt://acme/support/agent` →
 `priompt.acme.support.agent`.
 
+The message body is JSON:
+
+```json
+{
+  "version": "1e8284…",
+  "classification": "localized tweak",
+  "uri": "priompt://acme/support/agent",
+  "commit": "9c41a0…"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `version` | Content hash of the prompt main now serves. |
+| `classification` | Semantic diff verdict: `structural`, `localized tweak`, `minor edit`, `new`, or omitted when the server could not classify. |
+| `uri` | The prompt the event is about, so an org-wide subscriber (`priompt.acme.>`) need not decode the subject. |
+| `commit` | The commit main now points at. Fetch it with `GetPrompt` `ref` to load exactly what the event describes, even if main has moved again. |
+
+`uri` and `commit` are absent in events from older servers; treat them as
+optional. Even older publishers sent the bare version hash as the whole body.
+
 **Notifications carry the diff verdict.** Each event includes the
 [Semantic Propagation Diff](#the-semantic-propagation-diff) classification
 (`structural | localized tweak | minor edit | new`) — the server already
@@ -353,7 +374,8 @@ Two things worth building in whatever you choose:
   quiet stream of harmless edits while the safety check is simply not running.
 
 The `priompt watch` command prints the verdict too, and exposes it to `-exec`
-hooks as `PRIOMPT_CLASS`.
+hooks as `PRIOMPT_CLASS` (with `PRIOMPT_URI`, `PRIOMPT_VERSION` and
+`PRIOMPT_COMMIT`).
 
 **Consistency model.** Push is best-effort (a network blip can drop one); the
 client-side cache TTL is the convergence guarantee. The new version is durably

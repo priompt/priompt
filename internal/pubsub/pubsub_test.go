@@ -35,7 +35,7 @@ func TestPublishReceive(t *testing.T) {
 	}
 	nc.Flush() // ensure the subscription is registered before publishing
 
-	if err := bus.Publish("priompt://o/r/p", "deadbeef", "structural"); err != nil {
+	if err := bus.Publish("priompt://o/r/p", "deadbeef", "c-deadbeef", "structural"); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -68,15 +68,29 @@ func TestSubscriberHelper(t *testing.T) {
 	}
 	sub.nc.Flush()
 
-	if err := bus.Publish("priompt://o/r/p", "cafe123", "localized tweak"); err != nil {
+	if err := bus.Publish("priompt://o/r/p", "cafe123", "c-cafe123", "localized tweak"); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case v := <-got:
-		if v.Version != "cafe123" || v.Classification != "localized tweak" {
-			t.Errorf("got %+v, want {cafe123, localized tweak}", v)
+		want := Event{Version: "cafe123", Classification: "localized tweak", URI: "priompt://o/r/p", Commit: "c-cafe123"}
+		if v != want {
+			t.Errorf("got %+v, want %+v", v, want)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("subscriber got no notification")
+	}
+}
+
+// Bodies from older publishers still decode: the pre-0.7 bare hash and the JSON
+// body without uri/commit.
+func TestParseEventOldBodies(t *testing.T) {
+	for body, want := range map[string]Event{
+		`abc123`: {Version: "abc123"},
+		`{"version":"abc123","classification":"new"}`: {Version: "abc123", Classification: "new"},
+	} {
+		if got := parseEvent([]byte(body)); got != want {
+			t.Errorf("parseEvent(%s) = %+v, want %+v", body, got, want)
+		}
 	}
 }

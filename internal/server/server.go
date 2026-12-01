@@ -20,7 +20,7 @@ import (
 // Notifier publishes version-change events with the change's semantic diff
 // classification. *pubsub.Bus implements it; nil disables notifications.
 type Notifier interface {
-	Publish(uri, versionHash, classification string) error
+	Publish(uri, versionHash, commitHash, classification string) error
 }
 
 type Server struct {
@@ -111,7 +111,8 @@ func (s *Server) PublishPrompt(ctx context.Context, req *pb.PublishPromptRequest
 	// Commit on the target branch. On main this also materializes the served HEAD
 	// (the prompts table) in the same transaction. Author is the caller's org
 	// scope; message is carried from the request.
-	if _, err := s.Store.Commit(ctx, req.GetUri(), branch, req.GetTemplate(), req.GetSlots(), auth.ScopeOf(ctx), req.GetMessage()); err != nil {
+	commit, err := s.Store.Commit(ctx, req.GetUri(), branch, req.GetTemplate(), req.GetSlots(), auth.ScopeOf(ctx), req.GetMessage())
+	if err != nil {
 		return nil, storeError(ctx, "publish", err)
 	}
 	// Cache and subscribers track the served HEAD only — branch work is invisible
@@ -127,7 +128,7 @@ func (s *Server) PublishPrompt(ctx context.Context, req *pb.PublishPromptRequest
 			// it here would drop the event for good.
 			// Best-effort: the version is durably stored even if the notify fails;
 			// subscribers still converge on the next TTL poll.
-			_ = s.Notifier.Publish(req.GetUri(), hash, class)
+			_ = s.Notifier.Publish(req.GetUri(), hash, commit, class)
 		}
 		if invErr != nil {
 			return nil, invErr
@@ -348,7 +349,7 @@ func (s *Server) MergeBranch(ctx context.Context, req *pb.MergeBranchRequest) (*
 		invErr := invalidate(s.Cache, req.GetUri())
 		if s.Notifier != nil {
 			if c, err := s.Store.GetCommit(ctx, hash); err == nil && c.VersionHash != prev.VersionHash {
-				_ = s.Notifier.Publish(req.GetUri(), c.VersionHash, s.classify(prev.Template, c.Template))
+				_ = s.Notifier.Publish(req.GetUri(), c.VersionHash, c.Hash, s.classify(prev.Template, c.Template))
 			}
 		}
 		if invErr != nil {
@@ -443,7 +444,7 @@ func (s *Server) SetBranch(ctx context.Context, req *pb.SetBranchRequest) (*pb.S
 			return nil, err
 		}
 		if s.Notifier != nil {
-			_ = s.Notifier.Publish(req.GetUri(), c.VersionHash, s.classify(prevT, c.Template))
+			_ = s.Notifier.Publish(req.GetUri(), c.VersionHash, c.Hash, s.classify(prevT, c.Template))
 		}
 	}
 	return &pb.SetBranchResponse{VersionHash: c.VersionHash}, nil

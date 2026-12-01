@@ -23,9 +23,16 @@ import (
 // Event is a version-change notification. Classification is the semantic diff
 // verdict (structural | localized tweak | minor edit | new | ""), so an agent
 // can auto-reload a localized tweak but hold a structural change for review.
+//
+// URI and Commit were added later; they are empty in events from older
+// servers. URI saves a subscriber on a wildcard subject from decoding the
+// subject, and Commit pins the exact commit the event is about, which stays
+// fetchable even after main moves on.
 type Event struct {
 	Version        string `json:"version"`
 	Classification string `json:"classification,omitempty"`
+	URI            string `json:"uri,omitempty"`
+	Commit         string `json:"commit,omitempty"`
 }
 
 // Subject maps a prompt URI to its NATS subject:
@@ -257,10 +264,11 @@ func NewEmbedded(cfg Config) (*Bus, error) {
 	return &Bus{ns: ns, nc: nc}, nil
 }
 
-// Publish notifies subscribers that the prompt at uri now has versionHash, with
-// the semantic diff classification of the change.
-func (b *Bus) Publish(uri, versionHash, classification string) error {
-	body, err := json.Marshal(Event{Version: versionHash, Classification: classification})
+// Publish notifies subscribers that the prompt at uri now serves commit
+// commitHash with content versionHash, and the semantic diff classification of
+// the change.
+func (b *Bus) Publish(uri, versionHash, commitHash, classification string) error {
+	body, err := json.Marshal(Event{Version: versionHash, Classification: classification, URI: uri, Commit: commitHash})
 	if err != nil {
 		return err
 	}

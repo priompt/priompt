@@ -18,7 +18,7 @@ import (
 
 type countNotifier struct{ n int }
 
-func (c *countNotifier) Publish(string, string, string) error { c.n++; return nil }
+func (c *countNotifier) Publish(string, string, string, string) error { c.n++; return nil }
 
 // `priompt publish` claims "subscribers notified" only when the server sent a
 // change event; an identical republish is a no-op and must say so.

@@ -693,7 +693,7 @@ func watch(args []string) {
 		}
 		log.Printf("%s updated -> %s [%s]", *uri, ev.Version, class)
 		if *hook != "" {
-			runHook(*hook, *uri, ev.Version, ev.Classification)
+			runHook(*hook, *uri, ev.Version, ev.Commit, ev.Classification)
 		}
 	}); err != nil {
 		log.Fatal(err)
@@ -704,14 +704,14 @@ func watch(args []string) {
 
 // runHook runs the -exec command with the changed prompt's uri/hash in the env,
 // through the platform's shell (sh on unix, cmd on Windows).
-func runHook(cmd, uri, hash, class string) {
+func runHook(cmd, uri, hash, commit, class string) {
 	var c *exec.Cmd
 	if runtime.GOOS == "windows" {
 		c = exec.Command("cmd", "/c", cmd)
 	} else {
 		c = exec.Command("sh", "-c", cmd)
 	}
-	c.Env = append(os.Environ(), "PRIOMPT_URI="+uri, "PRIOMPT_VERSION="+hash, "PRIOMPT_CLASS="+class)
+	c.Env = append(os.Environ(), "PRIOMPT_URI="+uri, "PRIOMPT_VERSION="+hash, "PRIOMPT_COMMIT="+commit, "PRIOMPT_CLASS="+class)
 	c.Stdout, c.Stderr = os.Stdout, os.Stderr
 	if err := c.Run(); err != nil {
 		log.Printf("exec hook failed: %v", err)
