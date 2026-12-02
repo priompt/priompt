@@ -116,6 +116,42 @@ func TestRedisCacheWrongKeyIsAMiss(t *testing.T) {
 	}
 }
 
+// An entry copied onto another prompt's key must not be served for that key.
+func TestRedisCacheSwappedEntryIsAMiss(t *testing.T) {
+	t.Setenv("PRIOMPT_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
+	sealer, err := store.NewSealer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mr := miniredis.RunT(t)
+	c, err := NewRedisCache("redis://"+mr.Addr(), time.Minute, sealer)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a, b := "priompt://acme/a", "priompt://other/b"
+	c.Put(a, &pb.GetPromptResponse{Uri: a, Template: "from acme"})
+	c.Put(b, &pb.GetPromptResponse{Uri: b, Template: "from other"})
+
+	raw, err := mr.Get(redisKey(a))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mr.Set(redisKey(b), raw); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, ok := c.Get(b); ok {
+		t.Fatalf("served %q's entry for %q", got.GetUri(), b)
+	}
+	if mr.Exists(redisKey(b)) {
+		t.Error("swapped entry was not removed")
+	}
+	if got, ok := c.Get(a); !ok || got.GetTemplate() != "from acme" {
+		t.Error("the untouched entry no longer reads back")
+	}
+}
+
 // A failed invalidation must be reported, not swallowed. Silently leaving every
 // node serving superseded content is worse than failing the publish.
 func TestInvalidateReportsFailure(t *testing.T) {

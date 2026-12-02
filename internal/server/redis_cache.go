@@ -61,6 +61,12 @@ func (c *redisCache) Get(uri string) (*pb.GetPromptResponse, bool) {
 	if proto.Unmarshal(b, &resp) != nil {
 		return nil, false
 	}
+	// The sealed payload carries its URI, so an entry copied onto another key
+	// cannot be made to match without the encryption key. Drop it as a miss.
+	if resp.GetUri() != uri {
+		c.rdb.Del(context.Background(), redisKey(uri))
+		return nil, false
+	}
 	return &resp, true
 }
 
