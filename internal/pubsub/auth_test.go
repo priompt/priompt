@@ -53,7 +53,7 @@ func TestPublishWithToken(t *testing.T) {
 	if err := sub.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	if err := bus.Publish("priompt://acme/support/agent", "abc123", "localized tweak"); err != nil {
+	if err := bus.Publish("priompt://acme/support/agent", "abc123", "c-abc123", "localized tweak"); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -101,10 +101,10 @@ func TestSubjectPermissionsScopeByOrg(t *testing.T) {
 	}
 	nc.Flush()
 
-	if err := bus.Publish("priompt://acme/x/y", "v1", "new"); err != nil {
+	if err := bus.Publish("priompt://acme/x/y", "v1", "c-v1", "new"); err != nil {
 		t.Fatal(err)
 	}
-	if err := bus.Publish("priompt://beta/x/y", "v1", "new"); err != nil {
+	if err := bus.Publish("priompt://beta/x/y", "v1", "c-v1", "new"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -204,7 +204,7 @@ func TestClusteredBrokersDeliverAcrossNodes(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 
 	// Publish on B.
-	if err := busB.Publish("priompt://acme/support/agent", "crossnode1", "structural"); err != nil {
+	if err := busB.Publish("priompt://acme/support/agent", "crossnode1", "c-crossnode1", "structural"); err != nil {
 		t.Fatal(err)
 	}
 

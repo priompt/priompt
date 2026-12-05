@@ -90,10 +90,10 @@ func TestAPITokensAreScopedSubscribers(t *testing.T) {
 	aAcme, aBeta := receive(admin)
 	bAcme, _ := receive(broker)
 
-	if err := bus.Publish("priompt://acme/x/y", "v1", "new"); err != nil {
+	if err := bus.Publish("priompt://acme/x/y", "v1", "c-v1", "new"); err != nil {
 		t.Fatal(err)
 	}
-	if err := bus.Publish("priompt://beta/x/y", "v2", "new"); err != nil {
+	if err := bus.Publish("priompt://beta/x/y", "v2", "c-v2", "new"); err != nil {
 		t.Fatal(err)
 	}
 	expect(t, sAcme, "v1")

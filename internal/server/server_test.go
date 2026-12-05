@@ -15,9 +15,10 @@ import (
 )
 
 // fakeNotifier records published events so the test can assert notify-on-change.
-type fakeNotifier struct{ events []string }
+type fakeNotifier struct{ events, commits []string }
 
-func (f *fakeNotifier) Publish(uri, hash, class string) error {
+func (f *fakeNotifier) Publish(uri, hash, commit, class string) error {
+	f.commits = append(f.commits, commit)
 	f.events = append(f.events, uri+" "+hash+" "+class)
 	return nil
 }
@@ -140,6 +141,10 @@ func TestPinAndRollback(t *testing.T) {
 		t.Fatalf("history = %d, want 2", len(hist.GetCommits()))
 	}
 	oldHash := hist.GetCommits()[1].GetHash()
+	// each publish event names the commit it created
+	if n.commits[0] != oldHash || n.commits[1] != hist.GetCommits()[0].GetHash() {
+		t.Fatalf("publish event commits = %v; want [%s %s]", n.commits, oldHash, hist.GetCommits()[0].GetHash())
+	}
 
 	// pin: fetch the old version by commit without moving HEAD
 	pinned, err := s.GetPrompt(ctx, &pb.GetPromptRequest{Uri: uri, Ref: oldHash})
@@ -159,6 +164,9 @@ func TestPinAndRollback(t *testing.T) {
 	}
 	if head, _ := s.GetPrompt(ctx, &pb.GetPromptRequest{Uri: uri}); head.GetTemplate() != "alpha {x}" {
 		t.Fatalf("rollback did not revert HEAD: %q", head.GetTemplate())
+	}
+	if len(n.commits) != 3 || n.commits[2] != oldHash {
+		t.Fatalf("rollback event commits = %v; want last %s", n.commits, oldHash)
 	}
 
 	// unknown ref -> NotFound

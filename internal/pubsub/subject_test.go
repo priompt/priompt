@@ -60,10 +60,10 @@ func TestOrgPermissionIsExact(t *testing.T) {
 	}
 	nc.Flush()
 
-	if err := bus.Publish("priompt://acme.corp/x", "v1", "new"); err != nil {
+	if err := bus.Publish("priompt://acme.corp/x", "v1", "c-v1", "new"); err != nil {
 		t.Fatal(err)
 	}
-	if err := bus.Publish("priompt://acme/x", "v2", "new"); err != nil {
+	if err := bus.Publish("priompt://acme/x", "v2", "c-v2", "new"); err != nil {
 		t.Fatal(err)
 	}
 	select {

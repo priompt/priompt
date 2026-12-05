@@ -39,7 +39,7 @@ func TestMergeIntoMainNotifies(t *testing.T) {
 	must(s.CreateBranch(ctx, &pb.CreateBranchRequest{Uri: uri, Name: "feature"}))
 	must(s.CreateBranch(ctx, &pb.CreateBranchRequest{Uri: uri, Name: "other"}))
 	must(s.PublishPrompt(ctx, &pb.PublishPromptRequest{Uri: uri, Template: "v2 {x} rewritten entirely", Slots: []string{"x"}, Branch: "feature"}))
-	n.events = nil
+	n.events, n.commits = nil, nil
 
 	// Merge into a non-main branch: main is untouched, no event.
 	must(s.MergeBranch(ctx, &pb.MergeBranchRequest{Uri: uri, From: "feature", Into: "other"}))
@@ -58,6 +58,13 @@ func TestMergeIntoMainNotifies(t *testing.T) {
 	}
 	if strings.HasSuffix(n.events[0], " ") {
 		t.Fatalf("merge event missing a verdict: %q", n.events[0])
+	}
+	hist, err := s.History(ctx, &pb.HistoryRequest{Uri: uri})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := hist.GetCommits()[0].GetHash(); n.commits[0] != want {
+		t.Fatalf("merge event commit = %q, want main's head %q", n.commits[0], want)
 	}
 
 	// Merging content main already serves records a commit but changes nothing
