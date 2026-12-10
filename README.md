@@ -338,7 +338,10 @@ optional. Even older publishers sent the bare version hash as the whole body.
 [Semantic Propagation Diff](#the-semantic-propagation-diff) classification
 (`structural | localized tweak | minor edit | new`) — the server already
 computed it on publish — so an agent can decide what to do without a second
-round trip:
+round trip. The verdict runs under the RPC's context: a publish cancelled or
+timed out while it is computed fails with `CANCELLED` / `DEADLINE_EXCEEDED`
+and stores nothing, and a merge or rollback cut short after its write notifies
+with `structural` rather than an empty verdict:
 
 ```python
 client = PromptClient(host="…:8443", cache_ttl=30, nats_url="nats://…:4222")

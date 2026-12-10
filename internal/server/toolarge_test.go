@@ -35,7 +35,7 @@ func TestOversizedPublishClassifiedStructural(t *testing.T) {
 		s.Embedder = semdiff.LexicalEmbedder{}
 	}
 	huge := strings.Repeat("x\n", semdiff.MaxLines+1)
-	if got := s.classify("short", huge); got != "structural" {
+	if got := s.classify(context.Background(), "short", huge); got != "structural" {
 		t.Fatalf("classify(oversized) = %q, want structural", got)
 	}
 }
