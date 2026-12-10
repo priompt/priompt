@@ -102,10 +102,16 @@ func (s *Server) PublishPrompt(ctx context.Context, req *pb.PublishPromptRequest
 			}
 			return &pb.PublishPromptResponse{VersionHash: hash}, nil
 		case err == nil:
-			class = s.classify(prev.Template, req.GetTemplate())
+			class = s.classify(ctx, prev.Template, req.GetTemplate())
 		case errors.Is(err, store.ErrNotFound):
 			class = "new"
 		}
+	}
+	// The verdict is computed before the write. If the caller gave up while it
+	// ran, stop here: nothing is stored yet, so failing leaves no half-done
+	// publish, and the caller retries.
+	if err := ctx.Err(); err != nil {
+		return nil, storeError(ctx, "publish", err)
 	}
 
 	// Commit on the target branch. On main this also materializes the served HEAD
@@ -227,7 +233,7 @@ func (s *Server) DiffPrompt(ctx context.Context, req *pb.DiffPromptRequest) (*pb
 	if err != nil {
 		return nil, storeError(ctx, "lookup", err)
 	}
-	return s.diff(p.Template, req.GetNewTemplate())
+	return s.diff(ctx, p.Template, req.GetNewTemplate())
 }
 
 // branchOr returns b, or DefaultBranch when b is empty.
@@ -349,7 +355,7 @@ func (s *Server) MergeBranch(ctx context.Context, req *pb.MergeBranchRequest) (*
 		invErr := invalidate(s.Cache, req.GetUri())
 		if s.Notifier != nil {
 			if c, err := s.Store.GetCommit(ctx, hash); err == nil && c.VersionHash != prev.VersionHash {
-				_ = s.Notifier.Publish(req.GetUri(), c.VersionHash, c.Hash, s.classify(prev.Template, c.Template))
+				_ = s.Notifier.Publish(req.GetUri(), c.VersionHash, c.Hash, s.classify(ctx, prev.Template, c.Template))
 			}
 		}
 		if invErr != nil {
@@ -371,7 +377,7 @@ func (s *Server) DiffCommits(ctx context.Context, req *pb.DiffCommitsRequest) (*
 	if err != nil {
 		return nil, diffCommitErr(err)
 	}
-	return s.diff(from.Template, to.Template)
+	return s.diff(ctx, from.Template, to.Template)
 }
 
 // commitOf loads a commit and requires it to belong to uri. Authorization was
@@ -444,19 +450,28 @@ func (s *Server) SetBranch(ctx context.Context, req *pb.SetBranchRequest) (*pb.S
 			return nil, err
 		}
 		if s.Notifier != nil {
-			_ = s.Notifier.Publish(req.GetUri(), c.VersionHash, c.Hash, s.classify(prevT, c.Template))
+			_ = s.Notifier.Publish(req.GetUri(), c.VersionHash, c.Hash, s.classify(ctx, prevT, c.Template))
 		}
 	}
 	return &pb.SetBranchResponse{VersionHash: c.VersionHash}, nil
 }
 
 // classify returns the semantic diff verdict for an edit from oldT to newT, ""
-// when there is no embedder, no prior version, or the diff errors.
-func (s *Server) classify(oldT, newT string) string {
+// when there is no embedder, no prior version, or the diff errors. The embedder
+// runs under ctx, so a cancelled RPC stops its embedding calls.
+func (s *Server) classify(ctx context.Context, oldT, newT string) string {
 	if s.Embedder == nil || oldT == "" {
 		return ""
 	}
-	res, err := semdiff.Analyze(s.Embedder, splitLines(oldT), splitLines(newT))
+	res, err := semdiff.AnalyzeContext(ctx, s.Embedder, splitLines(oldT), splitLines(newT))
+	if err != nil && ctx.Err() != nil {
+		// The RPC was cancelled or timed out mid-verdict. PublishPrompt fails
+		// before writing; merge and rollback have already written, so their
+		// notification goes out held as structural rather than empty, which
+		// agents could misread as safe. Checked on ctx, not err, so the
+		// embedder's own per-call timeout still takes the logged path below.
+		return "structural"
+	}
 	if errors.Is(err, semdiff.ErrTooLarge) {
 		// Too large to analyze is not "no change": hold it like a structural
 		// change rather than let agents auto-reload something nobody measured.
@@ -477,8 +492,11 @@ func (s *Server) classify(oldT, newT string) string {
 
 // diff runs the semantic propagation diff between two templates and maps it to
 // the wire type. Shared by DiffPrompt and DiffCommits.
-func (s *Server) diff(oldT, newT string) (*pb.DiffPromptResponse, error) {
-	results, err := semdiff.Analyze(s.Embedder, splitLines(oldT), splitLines(newT))
+func (s *Server) diff(ctx context.Context, oldT, newT string) (*pb.DiffPromptResponse, error) {
+	results, err := semdiff.AnalyzeContext(ctx, s.Embedder, splitLines(oldT), splitLines(newT))
+	if err != nil && ctx.Err() != nil {
+		return nil, storeError(ctx, "diff", ctx.Err()) // Canceled / DeadlineExceeded
+	}
 	if errors.Is(err, semdiff.ErrTooLarge) {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
