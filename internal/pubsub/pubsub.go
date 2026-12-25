@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"strings"
 	"time"
@@ -160,7 +161,7 @@ type User struct {
 }
 
 func (c Config) options() *natsd.Options {
-	o := &natsd.Options{Host: c.Host, Port: c.Port, NoLog: true, NoSigs: true}
+	o := &natsd.Options{Host: c.Host, Port: c.Port, NoSigs: true}
 	switch {
 	case len(c.Users) > 0:
 		for _, u := range c.Users {
@@ -245,12 +246,28 @@ func (a clientAuth) Check(c natsd.ClientAuthentication) bool {
 	return true
 }
 
+// brokerLogger adapts the standard logger to natsd.Logger so broker warnings
+// and errors (authentication failures, slow consumers, route errors) reach the
+// operator's log. Notice, debug and trace output is dropped: normal operation
+// adds no log noise, and debug/trace stay off. Fatalf logs at error level
+// instead of exiting the process; NewEmbedded's readiness check reports a
+// failed start as an error the caller handles.
+type brokerLogger struct{ l *log.Logger }
+
+func (brokerLogger) Noticef(string, ...any)           {}
+func (b brokerLogger) Warnf(format string, v ...any)  { b.l.Printf("nats: "+format, v...) }
+func (b brokerLogger) Errorf(format string, v ...any) { b.l.Printf("nats: "+format, v...) }
+func (b brokerLogger) Fatalf(format string, v ...any) { b.l.Printf("nats: fatal: "+format, v...) }
+func (brokerLogger) Debugf(string, ...any)            {}
+func (brokerLogger) Tracef(string, ...any)            {}
+
 // NewEmbedded starts an in-process NATS server and connects a publisher to it.
 func NewEmbedded(cfg Config) (*Bus, error) {
 	ns, err := natsd.NewServer(cfg.options())
 	if err != nil {
 		return nil, err
 	}
+	ns.SetLogger(brokerLogger{l: log.Default()}, false, false)
 	go ns.Start()
 	if !ns.ReadyForConnections(5 * time.Second) {
 		ns.Shutdown()
